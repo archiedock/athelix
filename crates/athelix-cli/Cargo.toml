@@ -1,0 +1,20 @@
+[package]
+name = "athelix-cli"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "athelix"
+path = "src/main.rs"
+
+[dependencies]
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+
+athelix-core = { path = "../athelix-core" }
+athelix-api = { path = "../athelix-api" }
