@@ -12,4 +12,26 @@ serde_json.workspace = true
 thiserror.workspace = true
 async-trait.workspace = true
 
+# Axum web framework
+axum = { version = "0.7", features = ["macros"] }
+tower = "0.4"
+tower-http = { version = "0.5", features = ["cors", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Request validation
+validator = { version = "0.16", features = ["derive"] }
+
+# UUID for task IDs
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# DateTime
+chrono = { version = "0.4", features = ["serde"] }
+
+# Async trait
+futures = "0.3"
+
+# Axum server (optional for running the server)
+axum-server = "0.7"
+
 athelix-core = { path = "../athelix-core" }

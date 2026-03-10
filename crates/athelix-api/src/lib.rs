@@ -1,34 +1,35 @@
-use athelix_core::{AthelixCore, CoreError};
-use thiserror::Error;
+pub mod error;
+pub mod handlers;
+pub mod models;
+pub mod router;
+pub mod state;
+#[cfg(test)]
+pub mod tests;
 
-#[derive(Error, Debug)]
-pub enum ApiError {
-    #[error("Request error: {0}")]
-    Request(String),
-    #[error("Response error: {0}")]
-    Response(String),
-}
+pub use error::{ApiError, ApiResult};
+pub use models::*;
+pub use state::AppState;
 
-pub type Result<T> = std::result::Result<T, ApiError>;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tracing::info;
 
-pub struct AthelixApi {
-    core: AthelixCore,
-}
+/// Run the Axum server
+pub async fn run_server(addr: SocketAddr) {
+    // Initialize logging
+    router::init_logging();
 
-impl AthelixApi {
-    pub fn new() -> Self {
-        Self {
-            core: AthelixCore::new(),
-        }
-    }
-    
-    pub fn process(&self, input: &str) -> Result<String> {
-        Ok(format!("API: {}", input))
-    }
-}
+    // Create application state
+    let state = Arc::new(AppState::new());
 
-impl Default for AthelixApi {
-    fn default() -> Self {
-        Self::new()
-    }
+    // Create router
+    let app = router::create_router(state);
+
+    // Build and run server
+    info!("Starting server on {}", addr);
+
+    axum_server::bind(addr)
+        .serve(app.into_make_service())
+        .await
+        .unwrap();
 }
