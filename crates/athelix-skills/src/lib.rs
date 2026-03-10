@@ -12,13 +12,13 @@ pub enum SkillsError {
 pub type Result<T> = std::result::Result<T, SkillsError>;
 
 pub struct SkillsRegistry {
-    core: AthelixCore,
+    _core: AthelixCore,
 }
 
 impl SkillsRegistry {
     pub fn new() -> Self {
         Self {
-            core: AthelixCore::new(),
+            _core: AthelixCore::new(),
         }
     }
     

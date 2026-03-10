@@ -1,4 +1,4 @@
-use crate::{CoreError, Result};
+use crate::Result;
 
 pub struct Sync;
 

@@ -1,138 +1,125 @@
-use crate::models::{Board, BoardTaskCounts, BoardStatusResponse, Task, TaskPriority, TaskStatus};
 use crate::error::ApiError;
+use crate::models::{Board, BoardResponse};
+use athelix_core::models::{Task, TaskPriority, TaskStage};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-/// Application state shared across handlers
 #[derive(Clone)]
 pub struct AppState {
-    /// In-memory task storage (in production, use a database)
     tasks: Arc<RwLock<Vec<Task>>>,
-    /// In-memory board storage
     board: Arc<RwLock<Option<Board>>>,
 }
 
 impl AppState {
     pub fn new() -> Self {
-        // Initialize with a default board
-        let board = Board::new("Main Board".to_string(), "Default task board".to_string());
-        
+        let board = Board::new(
+            "Athelix Flow".to_string(),
+            "Plan-driven solo development board".to_string(),
+        );
+
         Self {
-            tasks: Arc::new(RwLock::new(Vec::new())),
+            tasks: Arc::new(RwLock::new(seed_tasks(&board.id))),
             board: Arc::new(RwLock::new(Some(board))),
         }
     }
 
-    // ==================== Task Operations ====================
-
-    /// Get all tasks
     pub async fn get_all_tasks(&self) -> Vec<Task> {
-        let tasks = self.tasks.read().await;
-        tasks.clone()
+        self.tasks.read().await.clone()
     }
 
-    /// Get task by ID
     pub async fn get_task(&self, id: &str) -> Result<Task, ApiError> {
-        let tasks = self.tasks.read().await;
-        tasks
+        self.tasks
+            .read()
+            .await
             .iter()
-            .find(|t| t.id == id)
+            .find(|task| task.id == id)
             .cloned()
-            .ok_or_else(|| ApiError::NotFound(format!("Task with id '{}' not found", id)))
+            .ok_or_else(|| ApiError::NotFound(format!("task with id '{id}' not found")))
     }
 
-    /// Create a new task
     pub async fn create_task(
         &self,
         title: String,
         description: Option<String>,
         board_id: String,
         priority: Option<TaskPriority>,
+        status: Option<TaskStage>,
+        tags: Vec<String>,
+        assignee: Option<String>,
     ) -> Task {
-        let description = description.unwrap_or_default();
-        let priority = priority.unwrap_or(TaskPriority::Medium);
-        
-        let mut task = Task::new(title, description, board_id);
-        task.priority = priority;
-        
+        let mut task = Task::new(title, description.unwrap_or_default(), board_id);
+        if let Some(priority) = priority {
+            task.priority = priority;
+        }
+        if let Some(status) = status {
+            task.status = status;
+        }
+        task.tags = tags;
+        task.assignee = assignee;
+
         let mut tasks = self.tasks.write().await;
         tasks.push(task.clone());
-        
         task
     }
 
-    /// Update an existing task
     pub async fn update_task(
         &self,
         id: &str,
         title: Option<String>,
         description: Option<String>,
-        status: Option<TaskStatus>,
+        status: Option<TaskStage>,
         priority: Option<TaskPriority>,
+        tags: Option<Vec<String>>,
+        assignee: Option<String>,
     ) -> Result<Task, ApiError> {
         let mut tasks = self.tasks.write().await;
-        
         let task = tasks
             .iter_mut()
-            .find(|t| t.id == id)
-            .ok_or_else(|| ApiError::NotFound(format!("Task with id '{}' not found", id)))?;
-        
-        if let Some(t) = title {
-            task.title = t;
+            .find(|task| task.id == id)
+            .ok_or_else(|| ApiError::NotFound(format!("task with id '{id}' not found")))?;
+
+        if let Some(title) = title {
+            task.title = title;
         }
-        if let Some(d) = description {
-            task.description = d;
+        if let Some(description) = description {
+            task.description = description;
         }
-        if let Some(s) = status {
-            task.status = s;
+        if let Some(status) = status {
+            task.status = status;
         }
-        if let Some(p) = priority {
-            task.priority = p;
+        if let Some(priority) = priority {
+            task.priority = priority;
+        }
+        if let Some(tags) = tags {
+            task.tags = tags;
+        }
+        if assignee.is_some() {
+            task.assignee = assignee;
         }
         task.updated_at = chrono::Utc::now();
-        
+
         Ok(task.clone())
     }
 
-    /// Delete a task
     pub async fn delete_task(&self, id: &str) -> Result<(), ApiError> {
         let mut tasks = self.tasks.write().await;
-        
-        let initial_len = tasks.len();
-        tasks.retain(|t| t.id != id);
-        
-        if tasks.len() == initial_len {
-            return Err(ApiError::NotFound(format!("Task with id '{}' not found", id)));
+        let before = tasks.len();
+        tasks.retain(|task| task.id != id);
+        if before == tasks.len() {
+            return Err(ApiError::NotFound(format!("task with id '{id}' not found")));
         }
-        
         Ok(())
     }
 
-    // ==================== Board Operations ====================
-
-    /// Get board status
-    pub async fn get_board_status(&self) -> Result<BoardStatusResponse, ApiError> {
-        let board_guard = self.board.read().await;
-        let board = board_guard
+    pub async fn get_board(&self) -> Result<BoardResponse, ApiError> {
+        let board = self
+            .board
+            .read()
+            .await
             .clone()
-            .ok_or_else(|| ApiError::NotFound("Board not found".to_string()))?;
-        
-        let tasks_guard = self.tasks.read().await;
-        let tasks: Vec<Task> = tasks_guard.clone();
-        
-        let todo = tasks.iter().filter(|t| t.status == TaskStatus::Todo).count();
-        let in_progress = tasks.iter().filter(|t| t.status == TaskStatus::InProgress).count();
-        let done = tasks.iter().filter(|t| t.status == TaskStatus::Done).count();
-        
-        Ok(BoardStatusResponse {
-            board,
-            tasks: BoardTaskCounts {
-                todo,
-                in_progress,
-                done,
-            },
-            total_tasks: tasks.len(),
-        })
+            .ok_or_else(|| ApiError::NotFound("board not found".to_string()))?;
+        let tasks = self.tasks.read().await.clone();
+        Ok(BoardResponse::new(board, &tasks))
     }
 }
 
@@ -140,4 +127,48 @@ impl Default for AppState {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn seed_tasks(board_id: &str) -> Vec<Task> {
+    let seeds = [
+        (
+            "梳理 Athelix MVP 工作流",
+            "根据 plan.md 确定 Phase 1 可交付范围与状态列定义。",
+            TaskStage::Planning,
+            TaskPriority::High,
+            vec!["mvp".to_string(), "workflow".to_string()],
+        ),
+        (
+            "补齐设计文档模板",
+            "准备 feature-design 与 api-spec 的基础模板。",
+            TaskStage::Design,
+            TaskPriority::Medium,
+            vec!["docs".to_string()],
+        ),
+        (
+            "拆分 API 路由",
+            "将 tasks 与 board 端点拆到独立模块，便于后续扩展。",
+            TaskStage::Implementation,
+            TaskPriority::High,
+            vec!["rust".to_string(), "api".to_string()],
+        ),
+        (
+            "验证看板 UI",
+            "确保前端可以消费 /api/board 并完成基础交互。",
+            TaskStage::Testing,
+            TaskPriority::Medium,
+            vec!["vue".to_string(), "board".to_string()],
+        ),
+    ];
+
+    seeds
+        .into_iter()
+        .map(|(title, description, status, priority, tags)| {
+            let mut task = Task::new(title, description, board_id.to_string());
+            task.status = status;
+            task.priority = priority;
+            task.tags = tags;
+            task
+        })
+        .collect()
 }

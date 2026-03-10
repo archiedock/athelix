@@ -4,17 +4,12 @@ const client = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
   timeout: 10000,
   headers: {
-    'Content-Type': 'application/json'
-  }
+    'Content-Type': 'application/json',
+  },
 })
 
-export async function getColumns() {
-  const { data } = await client.get('/columns')
-  return data
-}
-
-export async function getTasks() {
-  const { data } = await client.get('/tasks')
+export async function getBoard() {
+  const { data } = await client.get('/board')
   return data
 }
 
@@ -24,7 +19,7 @@ export async function createTask(task) {
 }
 
 export async function updateTask(id, updates) {
-  const { data } = await client.patch(`/tasks/${id}`, updates)
+  const { data } = await client.put(`/tasks/${id}`, updates)
   return data
 }
 
