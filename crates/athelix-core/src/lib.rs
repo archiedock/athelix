@@ -2,7 +2,6 @@ pub mod engine;
 pub mod models;
 pub mod storage;
 pub mod sync;
-pub mod task_state;
 
 use thiserror::Error;
 

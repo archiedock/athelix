@@ -3,7 +3,7 @@ pub mod tasks;
 
 use crate::state::AppState;
 use axum::{
-    routing::{delete, get, post, put},
+    routing::{delete, get, patch, post},
     Json, Router,
 };
 use std::sync::Arc;
@@ -23,7 +23,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/api/tasks", get(tasks::get_tasks))
         .route("/api/tasks", post(tasks::create_task))
         .route("/api/tasks/:id", get(tasks::get_task))
-        .route("/api/tasks/:id", put(tasks::update_task))
+        .route("/api/tasks/:id", patch(tasks::update_task))
         .route("/api/tasks/:id", delete(tasks::delete_task))
         .with_state(state)
         .layer(TraceLayer::new_for_http())

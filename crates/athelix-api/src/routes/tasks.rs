@@ -1,4 +1,4 @@
-use crate::error::ApiResult;
+use crate::api_error::ApiResult;
 use crate::models::{CreateTaskRequest, TaskResponse, UpdateTaskRequest};
 use crate::state::AppState;
 use axum::{
@@ -37,7 +37,7 @@ pub async fn create_task(
             payload.tags.unwrap_or_default(),
             payload.assignee,
         )
-        .await;
+        .await?;
 
     Ok(Json(TaskResponse::from(task)))
 }
