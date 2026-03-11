@@ -1,4 +1,4 @@
-use crate::error::ApiResult;
+use crate::api_error::ApiResult;
 use crate::models::BoardResponse;
 use crate::state::AppState;
 use axum::{extract::State, Json};

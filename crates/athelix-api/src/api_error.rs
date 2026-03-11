@@ -7,11 +7,13 @@ use serde_json::json;
 use thiserror::Error;
 use validator::ValidationErrors;
 
-/// API-specific error types
 #[derive(Debug, Error)]
 pub enum ApiError {
     #[error("Resource not found: {0}")]
     NotFound(String),
+
+    #[error("Board not found: {0}")]
+    BoardNotFound(String),
 
     #[error("Bad request: {0}")]
     BadRequest(String),
@@ -29,7 +31,7 @@ pub enum ApiError {
 impl ApiError {
     pub fn status_code(&self) -> StatusCode {
         match self {
-            ApiError::NotFound(_) => StatusCode::NOT_FOUND,
+            ApiError::NotFound(_) | ApiError::BoardNotFound(_) => StatusCode::NOT_FOUND,
             ApiError::BadRequest(_) => StatusCode::BAD_REQUEST,
             ApiError::ValidationError(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ApiError::Conflict(_) => StatusCode::CONFLICT,
@@ -38,7 +40,6 @@ impl ApiError {
     }
 }
 
-/// Convert validation errors to API error
 impl From<ValidationErrors> for ApiError {
     fn from(errors: ValidationErrors) -> Self {
         let error_messages: Vec<String> = errors
@@ -61,7 +62,6 @@ impl From<ValidationErrors> for ApiError {
     }
 }
 
-/// Convert any error to internal API error
 impl From<Box<dyn std::error::Error + Send + Sync>> for ApiError {
     fn from(err: Box<dyn std::error::Error + Send + Sync>) -> Self {
         ApiError::Internal(err.to_string())
@@ -70,21 +70,13 @@ impl From<Box<dyn std::error::Error + Send + Sync>> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, error_message) = match self {
-            ApiError::NotFound(msg) => (StatusCode::NOT_FOUND, msg),
-            ApiError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg),
-            ApiError::ValidationError(msg) => (StatusCode::UNPROCESSABLE_ENTITY, msg),
-            ApiError::Conflict(msg) => (StatusCode::CONFLICT, msg),
-            ApiError::Internal(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
-        };
-
+        let status = self.status_code();
         let body = Json(json!({
-            "error": error_message,
+            "error": self.to_string(),
         }));
 
         (status, body).into_response()
     }
 }
 
-/// Result type alias for API operations
 pub type ApiResult<T> = Result<T, ApiError>;

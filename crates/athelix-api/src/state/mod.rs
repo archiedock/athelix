@@ -1,5 +1,6 @@
-use crate::error::ApiError;
+use crate::api_error::ApiError;
 use crate::models::{Board, BoardResponse};
+use athelix_core::engine::WorkflowStateMachine;
 use athelix_core::models::{Task, TaskPriority, TaskStage};
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -8,6 +9,7 @@ use tokio::sync::RwLock;
 pub struct AppState {
     tasks: Arc<RwLock<Vec<Task>>>,
     board: Arc<RwLock<Option<Board>>>,
+    workflow: Arc<WorkflowStateMachine>,
 }
 
 impl AppState {
@@ -20,6 +22,7 @@ impl AppState {
         Self {
             tasks: Arc::new(RwLock::new(seed_tasks(&board.id))),
             board: Arc::new(RwLock::new(Some(board))),
+            workflow: Arc::new(WorkflowStateMachine::default()),
         }
     }
 
@@ -46,7 +49,9 @@ impl AppState {
         status: Option<TaskStage>,
         tags: Vec<String>,
         assignee: Option<String>,
-    ) -> Task {
+    ) -> Result<Task, ApiError> {
+        self.ensure_board_exists(&board_id).await?;
+
         let mut task = Task::new(title, description.unwrap_or_default(), board_id);
         if let Some(priority) = priority {
             task.priority = priority;
@@ -59,7 +64,7 @@ impl AppState {
 
         let mut tasks = self.tasks.write().await;
         tasks.push(task.clone());
-        task
+        Ok(task)
     }
 
     pub async fn update_task(
@@ -77,6 +82,13 @@ impl AppState {
             .iter_mut()
             .find(|task| task.id == id)
             .ok_or_else(|| ApiError::NotFound(format!("task with id '{id}' not found")))?;
+
+        // Validate state transition through the workflow state machine
+        if let Some(ref new_status) = status {
+            self.workflow
+                .assert_transition(task.status.clone(), new_status.clone())
+                .map_err(|e| ApiError::Conflict(e.to_string()))?;
+        }
 
         if let Some(title) = title {
             task.title = title;
@@ -120,6 +132,15 @@ impl AppState {
             .ok_or_else(|| ApiError::NotFound("board not found".to_string()))?;
         let tasks = self.tasks.read().await.clone();
         Ok(BoardResponse::new(board, &tasks))
+    }
+
+    async fn ensure_board_exists(&self, board_id: &str) -> Result<(), ApiError> {
+        let board = self.board.read().await;
+        match board.as_ref() {
+            Some(board) if board.id == board_id => Ok(()),
+            Some(_) => Err(ApiError::BoardNotFound(board_id.to_string())),
+            None => Err(ApiError::BoardNotFound(board_id.to_string())),
+        }
     }
 }
 
