@@ -1,14 +1,24 @@
-use crate::{CoreError, Result};
+pub mod events;
+pub mod state_machine;
+pub mod workflow;
 
-pub struct Engine;
+use crate::models::TaskStage;
+use crate::Result;
+use state_machine::WorkflowStateMachine;
+
+pub struct Engine {
+    workflow: WorkflowStateMachine,
+}
 
 impl Engine {
     pub fn new() -> Self {
-        Self
+        Self {
+            workflow: WorkflowStateMachine::default(),
+        }
     }
-    
-    pub fn process(&self, input: &str) -> Result<String> {
-        Ok(format!("Processed: {}", input))
+
+    pub fn transition_task(&self, from: TaskStage, to: TaskStage) -> Result<()> {
+        self.workflow.assert_transition(from, to)
     }
 }
 

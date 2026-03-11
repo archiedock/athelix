@@ -1,4 +1,4 @@
-use crate::{CoreError, Result};
+use crate::Result;
 
 pub struct Storage;
 
@@ -7,11 +7,11 @@ impl Storage {
         Self
     }
     
-    pub fn save(&self, key: &str, value: &[u8]) -> Result<()> {
+    pub fn save(&self, _key: &str, _value: &[u8]) -> Result<()> {
         Ok(())
     }
     
-    pub fn load(&self, key: &str) -> Result<Vec<u8>> {
+    pub fn load(&self, _key: &str) -> Result<Vec<u8>> {
         Ok(vec![])
     }
 }

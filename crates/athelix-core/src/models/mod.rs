@@ -1,18 +1,9 @@
-use serde::{Deserialize, Serialize};
+pub mod design;
+pub mod review;
+pub mod sprint;
+pub mod task;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Model {
-    pub id: String,
-    pub name: String,
-    pub version: String,
-}
-
-impl Model {
-    pub fn new(id: impl Into<String>, name: impl Into<String>, version: impl Into<String>) -> Self {
-        Self {
-            id: id.into(),
-            name: name.into(),
-            version: version.into(),
-        }
-    }
-}
+pub use design::DesignDocument;
+pub use review::{ReviewDecision, ReviewRecord};
+pub use sprint::Sprint;
+pub use task::{Task, TaskPriority, TaskStage};
