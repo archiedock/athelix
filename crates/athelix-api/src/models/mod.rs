@@ -3,7 +3,23 @@ use athelix_core::models::Task;
 pub use athelix_core::models::{TaskPriority, TaskStage};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use validator::Validate;
+use validator::{Validate, ValidationError};
+
+fn validate_non_blank_string(value: &str) -> Result<(), ValidationError> {
+    if value.trim().is_empty() {
+        return Err(ValidationError::new("blank"));
+    }
+
+    Ok(())
+}
+
+fn validate_non_blank_owned_string(value: &str) -> Result<(), ValidationError> {
+    if value.trim().is_empty() {
+        return Err(ValidationError::new("blank"));
+    }
+
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Board {
@@ -63,28 +79,30 @@ impl BoardResponse {
 
 #[derive(Debug, Deserialize, Validate)]
 pub struct CreateTaskRequest {
-    #[validate(length(min = 1, max = 200))]
+    #[validate(length(min = 1, max = 200), custom(function = "validate_non_blank_string"))]
     pub title: String,
     #[validate(length(max = 2000))]
     pub description: Option<String>,
     pub priority: Option<TaskPriority>,
     pub status: Option<TaskStage>,
-    #[validate(length(min = 1))]
+    #[validate(length(min = 1), custom(function = "validate_non_blank_string"))]
     pub board_id: String,
     pub tags: Option<Vec<String>>,
+    #[validate(custom(function = "validate_non_blank_owned_string"))]
     pub assignee: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Validate)]
 pub struct UpdateTaskRequest {
-    #[validate(length(min = 1, max = 200))]
+    #[validate(length(min = 1, max = 200), custom(function = "validate_non_blank_owned_string"))]
     pub title: Option<String>,
     #[validate(length(max = 2000))]
     pub description: Option<String>,
     pub status: Option<TaskStage>,
     pub priority: Option<TaskPriority>,
     pub tags: Option<Vec<String>>,
-    pub assignee: Option<String>,
+    #[validate(custom(function = "validate_non_blank_owned_string"))]
+    pub assignee: Option<Option<String>>,
 }
 
 #[derive(Debug, Serialize)]

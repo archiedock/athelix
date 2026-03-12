@@ -34,3 +34,33 @@ impl WorkflowStateMachine {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::WorkflowStateMachine;
+    use crate::models::TaskStage;
+
+    #[test]
+    fn allows_forward_transition() {
+        let workflow = WorkflowStateMachine;
+        assert!(workflow
+            .assert_transition(TaskStage::Backlog, TaskStage::Planning)
+            .is_ok());
+    }
+
+    #[test]
+    fn allows_known_regression_transition() {
+        let workflow = WorkflowStateMachine;
+        assert!(workflow
+            .assert_transition(TaskStage::Testing, TaskStage::Implementation)
+            .is_ok());
+    }
+
+    #[test]
+    fn rejects_skipped_transition() {
+        let workflow = WorkflowStateMachine;
+        assert!(workflow
+            .assert_transition(TaskStage::Backlog, TaskStage::Implementation)
+            .is_err());
+    }
+}

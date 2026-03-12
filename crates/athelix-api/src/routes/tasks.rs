@@ -1,6 +1,6 @@
 use crate::api_error::ApiResult;
 use crate::models::{CreateTaskRequest, TaskResponse, UpdateTaskRequest};
-use crate::state::AppState;
+use crate::state::{AppState, CreateTaskInput, UpdateTaskInput};
 use axum::{
     extract::{Path, State},
     Json,
@@ -28,15 +28,15 @@ pub async fn create_task(
     payload.validate()?;
 
     let task = state
-        .create_task(
-            payload.title,
-            payload.description,
-            payload.board_id,
-            payload.priority,
-            payload.status,
-            payload.tags.unwrap_or_default(),
-            payload.assignee,
-        )
+        .create_task(CreateTaskInput {
+            title: payload.title,
+            description: payload.description,
+            board_id: payload.board_id,
+            priority: payload.priority,
+            status: payload.status,
+            tags: payload.tags.unwrap_or_default(),
+            assignee: payload.assignee,
+        })
         .await?;
 
     Ok(Json(TaskResponse::from(task)))
@@ -52,12 +52,14 @@ pub async fn update_task(
     let task = state
         .update_task(
             &id,
-            payload.title,
-            payload.description,
-            payload.status,
-            payload.priority,
-            payload.tags,
-            payload.assignee,
+            UpdateTaskInput {
+                title: payload.title,
+                description: payload.description,
+                status: payload.status,
+                priority: payload.priority,
+                tags: payload.tags,
+                assignee: payload.assignee,
+            },
         )
         .await?;
 

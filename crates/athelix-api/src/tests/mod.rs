@@ -1,5 +1,5 @@
 #[cfg(test)]
-mod tests {
+mod api_tests {
     use crate::api_error::ApiError;
     use crate::models::{CreateTaskRequest, TaskPriority, UpdateTaskRequest};
     use crate::routes;
@@ -94,7 +94,7 @@ mod tests {
             status: Some(TaskStage::Planning),
             priority: Some(TaskPriority::Low),
             tags: Some(vec!["refactor".to_string()]),
-            assignee: Some("codex".to_string()),
+            assignee: Some(Some("codex".to_string())),
         });
 
         let updated = routes::tasks::update_task(
@@ -374,6 +374,86 @@ mod tests {
         .await;
 
         assert!(matches!(result, Err(ApiError::NotFound(_))));
+    }
+
+    #[tokio::test]
+    async fn test_update_task_can_clear_assignee_with_null() {
+        let state = test_state();
+        let board_id = board_id(&state).await;
+        let created = routes::tasks::create_task(
+            State(state.clone()),
+            Json(CreateTaskRequest {
+                title: "Task With Assignee".to_string(),
+                description: None,
+                board_id,
+                priority: None,
+                status: None,
+                tags: None,
+                assignee: Some("atlas".to_string()),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        let updated = routes::tasks::update_task(
+            State(state),
+            axum::extract::Path(created.id),
+            Json(UpdateTaskRequest {
+                title: None,
+                description: None,
+                status: None,
+                priority: None,
+                tags: None,
+                assignee: Some(None),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        assert_eq!(updated.assignee, None);
+    }
+
+    #[tokio::test]
+    async fn test_create_task_rejects_blank_title_after_trimming() {
+        let state = test_state();
+        let board_id = board_id(&state).await;
+        let result = routes::tasks::create_task(
+            State(state),
+            Json(CreateTaskRequest {
+                title: "   ".to_string(),
+                description: None,
+                board_id,
+                priority: None,
+                status: None,
+                tags: None,
+                assignee: None,
+            }),
+        )
+        .await;
+
+        assert!(matches!(result, Err(ApiError::ValidationError(_))));
+    }
+
+    #[tokio::test]
+    async fn test_update_task_rejects_blank_assignee_after_trimming() {
+        let state = test_state();
+        let result = routes::tasks::update_task(
+            State(state),
+            axum::extract::Path("missing-task".to_string()),
+            Json(UpdateTaskRequest {
+                title: None,
+                description: None,
+                status: None,
+                priority: None,
+                tags: None,
+                assignee: Some(Some("   ".to_string())),
+            }),
+        )
+        .await;
+
+        assert!(matches!(result, Err(ApiError::ValidationError(_))));
     }
 
     #[tokio::test]

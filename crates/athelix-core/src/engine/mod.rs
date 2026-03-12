@@ -16,7 +16,7 @@ pub struct Engine {
 impl Engine {
     pub fn new() -> Self {
         Self {
-            workflow: WorkflowStateMachine::default(),
+            workflow: WorkflowStateMachine,
             event_bus: EventBus::new(),
         }
     }

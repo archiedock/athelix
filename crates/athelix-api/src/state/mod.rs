@@ -12,6 +12,25 @@ pub struct AppState {
     workflow: Arc<WorkflowStateMachine>,
 }
 
+pub struct CreateTaskInput {
+    pub title: String,
+    pub description: Option<String>,
+    pub board_id: String,
+    pub priority: Option<TaskPriority>,
+    pub status: Option<TaskStage>,
+    pub tags: Vec<String>,
+    pub assignee: Option<String>,
+}
+
+pub struct UpdateTaskInput {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub status: Option<TaskStage>,
+    pub priority: Option<TaskPriority>,
+    pub tags: Option<Vec<String>>,
+    pub assignee: Option<Option<String>>,
+}
+
 impl AppState {
     pub fn new() -> Self {
         let board = Board::new(
@@ -22,7 +41,7 @@ impl AppState {
         Self {
             tasks: Arc::new(RwLock::new(seed_tasks(&board.id))),
             board: Arc::new(RwLock::new(Some(board))),
-            workflow: Arc::new(WorkflowStateMachine::default()),
+            workflow: Arc::new(WorkflowStateMachine),
         }
     }
 
@@ -40,26 +59,21 @@ impl AppState {
             .ok_or_else(|| ApiError::NotFound(format!("task with id '{id}' not found")))
     }
 
-    pub async fn create_task(
-        &self,
-        title: String,
-        description: Option<String>,
-        board_id: String,
-        priority: Option<TaskPriority>,
-        status: Option<TaskStage>,
-        tags: Vec<String>,
-        assignee: Option<String>,
-    ) -> Result<Task, ApiError> {
+    pub async fn create_task(&self, input: CreateTaskInput) -> Result<Task, ApiError> {
+        let title = input.title.trim().to_string();
+        let board_id = input.board_id.trim().to_string();
+        let assignee = input.assignee.map(|assignee| assignee.trim().to_string());
+
         self.ensure_board_exists(&board_id).await?;
 
-        let mut task = Task::new(title, description.unwrap_or_default(), board_id);
-        if let Some(priority) = priority {
+        let mut task = Task::new(title, input.description.unwrap_or_default(), board_id);
+        if let Some(priority) = input.priority {
             task.priority = priority;
         }
-        if let Some(status) = status {
+        if let Some(status) = input.status {
             task.status = status;
         }
-        task.tags = tags;
+        task.tags = input.tags;
         task.assignee = assignee;
 
         let mut tasks = self.tasks.write().await;
@@ -67,16 +81,7 @@ impl AppState {
         Ok(task)
     }
 
-    pub async fn update_task(
-        &self,
-        id: &str,
-        title: Option<String>,
-        description: Option<String>,
-        status: Option<TaskStage>,
-        priority: Option<TaskPriority>,
-        tags: Option<Vec<String>>,
-        assignee: Option<String>,
-    ) -> Result<Task, ApiError> {
+    pub async fn update_task(&self, id: &str, input: UpdateTaskInput) -> Result<Task, ApiError> {
         let mut tasks = self.tasks.write().await;
         let task = tasks
             .iter_mut()
@@ -84,29 +89,29 @@ impl AppState {
             .ok_or_else(|| ApiError::NotFound(format!("task with id '{id}' not found")))?;
 
         // Validate state transition through the workflow state machine
-        if let Some(ref new_status) = status {
+        if let Some(ref new_status) = input.status {
             self.workflow
                 .assert_transition(task.status.clone(), new_status.clone())
                 .map_err(|e| ApiError::Conflict(e.to_string()))?;
         }
 
-        if let Some(title) = title {
-            task.title = title;
+        if let Some(title) = input.title {
+            task.title = title.trim().to_string();
         }
-        if let Some(description) = description {
+        if let Some(description) = input.description {
             task.description = description;
         }
-        if let Some(status) = status {
+        if let Some(status) = input.status {
             task.status = status;
         }
-        if let Some(priority) = priority {
+        if let Some(priority) = input.priority {
             task.priority = priority;
         }
-        if let Some(tags) = tags {
+        if let Some(tags) = input.tags {
             task.tags = tags;
         }
-        if assignee.is_some() {
-            task.assignee = assignee;
+        if let Some(assignee) = input.assignee {
+            task.assignee = assignee.map(|assignee| assignee.trim().to_string());
         }
         task.updated_at = chrono::Utc::now();
 
