@@ -1,14 +1,18 @@
 #[cfg(test)]
 mod api_tests {
     use crate::api_error::ApiError;
-    use crate::models::{CreateTaskRequest, TaskPriority, UpdateTaskRequest};
+    use crate::models::{
+        CreateTaskRequest, CreateWorkerRequest, TaskPriority, UpdateTaskRequest,
+        UpdateWorkerRequest,
+    };
     use crate::routes;
     use crate::state::AppState;
-    use athelix_core::models::TaskStage;
+    use athelix_core::models::{TaskStage, WorkerBackend, WorkerKind, WorkerStatus};
     use axum::body::Body;
     use axum::extract::State;
     use axum::http::{Method, Request, StatusCode};
     use axum::Json;
+    use chrono::Utc;
     use std::sync::Arc;
     use tower::util::ServiceExt;
 
@@ -495,5 +499,233 @@ mod api_tests {
             .unwrap();
         let put_response = app.oneshot(put_request).await.unwrap();
         assert_eq!(put_response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[tokio::test]
+    async fn test_get_all_workers() {
+        let state = test_state();
+        let response = routes::workers::get_workers(State(state)).await.unwrap();
+        assert!(!response.0.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_create_and_get_worker() {
+        let state = test_state();
+        let response = routes::workers::create_worker(
+            State(state.clone()),
+            Json(CreateWorkerRequest {
+                name: "codex-main".to_string(),
+                kind: WorkerKind::Codex,
+                backend: WorkerBackend::Tmux,
+                status: Some(WorkerStatus::Idle),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        assert_eq!(response.name, "codex-main");
+        assert_eq!(response.kind, WorkerKind::Codex);
+        assert_eq!(response.backend, WorkerBackend::Tmux);
+        assert_eq!(response.status, WorkerStatus::Idle);
+
+        let fetched =
+            routes::workers::get_worker(State(state), axum::extract::Path(response.id.clone()))
+                .await
+                .unwrap()
+                .0;
+
+        assert_eq!(fetched.id, response.id);
+        assert_eq!(fetched.kind, WorkerKind::Codex);
+    }
+
+    #[tokio::test]
+    async fn test_get_worker_status() {
+        let state = test_state();
+        let worker = routes::workers::create_worker(
+            State(state.clone()),
+            Json(CreateWorkerRequest {
+                name: "claude-main".to_string(),
+                kind: WorkerKind::Claude,
+                backend: WorkerBackend::Tmux,
+                status: Some(WorkerStatus::Busy),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        let fetched =
+            routes::workers::get_worker_status(State(state), axum::extract::Path(worker.id))
+                .await
+                .unwrap()
+                .0;
+
+        assert_eq!(fetched.status, WorkerStatus::Busy);
+    }
+
+    #[tokio::test]
+    async fn test_update_worker() {
+        let state = test_state();
+        let created = routes::workers::create_worker(
+            State(state.clone()),
+            Json(CreateWorkerRequest {
+                name: "codex-main".to_string(),
+                kind: WorkerKind::Codex,
+                backend: WorkerBackend::Tmux,
+                status: Some(WorkerStatus::Idle),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        let heartbeat = Utc::now();
+
+        let updated = routes::workers::update_worker(
+            State(state),
+            axum::extract::Path(created.id),
+            Json(UpdateWorkerRequest {
+                name: Some("codex-fallback".to_string()),
+                status: Some(WorkerStatus::Busy),
+                last_heartbeat_at: Some(heartbeat),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        assert_eq!(updated.name, "codex-fallback");
+        assert_eq!(updated.kind, WorkerKind::Codex);
+        assert_eq!(updated.backend, WorkerBackend::Tmux);
+        assert_eq!(updated.status, WorkerStatus::Busy);
+        assert_eq!(updated.last_heartbeat_at, Some(heartbeat));
+    }
+
+    #[tokio::test]
+    async fn test_delete_worker() {
+        let state = test_state();
+        let created = routes::workers::create_worker(
+            State(state.clone()),
+            Json(CreateWorkerRequest {
+                name: "agent-delete".to_string(),
+                kind: WorkerKind::Local,
+                backend: WorkerBackend::Local,
+                status: None,
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        let delete_result = routes::workers::delete_worker(
+            State(state.clone()),
+            axum::extract::Path(created.id.clone()),
+        )
+        .await;
+        assert!(delete_result.is_ok());
+
+        let fetch_result =
+            routes::workers::get_worker(State(state), axum::extract::Path(created.id)).await;
+        assert!(matches!(fetch_result, Err(ApiError::NotFound(_))));
+    }
+
+    #[tokio::test]
+    async fn test_create_worker_rejects_blank_fields_after_trimming() {
+        let state = test_state();
+        let result = routes::workers::create_worker(
+            State(state),
+            Json(CreateWorkerRequest {
+                name: "   ".to_string(),
+                kind: WorkerKind::Codex,
+                backend: WorkerBackend::Tmux,
+                status: None,
+            }),
+        )
+        .await;
+
+        assert!(matches!(result, Err(ApiError::ValidationError(_))));
+    }
+
+    #[tokio::test]
+    async fn test_update_missing_worker_returns_not_found() {
+        let state = test_state();
+        let result = routes::workers::update_worker(
+            State(state),
+            axum::extract::Path("missing-worker".to_string()),
+            Json(UpdateWorkerRequest {
+                name: Some("agent".to_string()),
+                status: None,
+                last_heartbeat_at: None,
+            }),
+        )
+        .await;
+
+        assert!(matches!(result, Err(ApiError::NotFound(_))));
+    }
+
+    #[tokio::test]
+    async fn test_worker_patch_route_accepts_patch_and_rejects_put() {
+        let state = test_state();
+        let created = routes::workers::create_worker(
+            State(state.clone()),
+            Json(CreateWorkerRequest {
+                name: "agent-route".to_string(),
+                kind: WorkerKind::Codex,
+                backend: WorkerBackend::Tmux,
+                status: None,
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        let app = routes::create_router(state);
+        let patch_request = Request::builder()
+            .method(Method::PATCH)
+            .uri(format!("/api/workers/{}", created.id))
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"status":"offline"}"#))
+            .unwrap();
+        let patch_response = app.clone().oneshot(patch_request).await.unwrap();
+        assert_eq!(patch_response.status(), StatusCode::OK);
+
+        let put_request = Request::builder()
+            .method(Method::PUT)
+            .uri(format!("/api/workers/{}", created.id))
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"status":"busy"}"#))
+            .unwrap();
+        let put_response = app.oneshot(put_request).await.unwrap();
+        assert_eq!(put_response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[tokio::test]
+    async fn test_create_worker_rejects_duplicate_name() {
+        let state = test_state();
+        let first = routes::workers::create_worker(
+            State(state.clone()),
+            Json(CreateWorkerRequest {
+                name: "codex-main".to_string(),
+                kind: WorkerKind::Codex,
+                backend: WorkerBackend::Tmux,
+                status: None,
+            }),
+        )
+        .await;
+        assert!(first.is_ok());
+
+        let second = routes::workers::create_worker(
+            State(state),
+            Json(CreateWorkerRequest {
+                name: "codex-main".to_string(),
+                kind: WorkerKind::Codex,
+                backend: WorkerBackend::Tmux,
+                status: None,
+            }),
+        )
+        .await;
+
+        assert!(matches!(second, Err(ApiError::Conflict(_))));
     }
 }
