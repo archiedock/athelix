@@ -1,15 +1,17 @@
 use crate::api_error::ApiError;
 use crate::models::{Board, BoardResponse};
 use athelix_core::engine::WorkflowStateMachine;
-use athelix_core::models::{Task, TaskPriority, TaskStage};
+use athelix_core::models::{Task, TaskPriority, TaskStage, Worker, DEFAULT_HEARTBEAT_TIMEOUT_SECS};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
 #[derive(Clone)]
 pub struct AppState {
     tasks: Arc<RwLock<Vec<Task>>>,
+    workers: Arc<RwLock<Vec<Worker>>>,
     board: Arc<RwLock<Option<Board>>>,
     workflow: Arc<WorkflowStateMachine>,
+    heartbeat_timeout_secs: i64,
 }
 
 pub struct CreateTaskInput {
@@ -31,6 +33,14 @@ pub struct UpdateTaskInput {
     pub assignee: Option<Option<String>>,
 }
 
+pub struct RegisterWorkerInput {
+    pub name: String,
+}
+
+pub struct WorkerHeartbeatInput {
+    pub current_task_id: Option<String>,
+}
+
 impl AppState {
     pub fn new() -> Self {
         let board = Board::new(
@@ -40,9 +50,17 @@ impl AppState {
 
         Self {
             tasks: Arc::new(RwLock::new(seed_tasks(&board.id))),
+            workers: Arc::new(RwLock::new(seed_workers())),
             board: Arc::new(RwLock::new(Some(board))),
             workflow: Arc::new(WorkflowStateMachine),
+            heartbeat_timeout_secs: DEFAULT_HEARTBEAT_TIMEOUT_SECS,
         }
+    }
+
+    pub fn with_heartbeat_timeout_secs(heartbeat_timeout_secs: i64) -> Self {
+        let mut state = Self::new();
+        state.heartbeat_timeout_secs = heartbeat_timeout_secs.max(1);
+        state
     }
 
     pub async fn get_all_tasks(&self) -> Vec<Task> {
@@ -136,7 +154,50 @@ impl AppState {
             .clone()
             .ok_or_else(|| ApiError::NotFound("board not found".to_string()))?;
         let tasks = self.tasks.read().await.clone();
-        Ok(BoardResponse::new(board, &tasks))
+        let workers = self.get_all_workers().await;
+        Ok(BoardResponse::new(board, &tasks, &workers))
+    }
+
+    pub async fn get_all_workers(&self) -> Vec<Worker> {
+        let now = chrono::Utc::now();
+        let mut workers = self.workers.write().await;
+        for worker in workers.iter_mut() {
+            worker.refresh_status(now, self.heartbeat_timeout_secs);
+        }
+        workers.clone()
+    }
+
+    pub async fn get_worker(&self, id: &str) -> Result<Worker, ApiError> {
+        let now = chrono::Utc::now();
+        let mut workers = self.workers.write().await;
+        let worker = workers
+            .iter_mut()
+            .find(|worker| worker.id == id)
+            .ok_or_else(|| ApiError::NotFound(format!("worker with id '{id}' not found")))?;
+        worker.refresh_status(now, self.heartbeat_timeout_secs);
+        Ok(worker.clone())
+    }
+
+    pub async fn register_worker(&self, input: RegisterWorkerInput) -> Result<Worker, ApiError> {
+        let worker = Worker::new(input.name.trim().to_string());
+        let mut workers = self.workers.write().await;
+        workers.push(worker.clone());
+        Ok(worker)
+    }
+
+    pub async fn record_worker_heartbeat(
+        &self,
+        id: &str,
+        input: WorkerHeartbeatInput,
+    ) -> Result<Worker, ApiError> {
+        let now = chrono::Utc::now();
+        let mut workers = self.workers.write().await;
+        let worker = workers
+            .iter_mut()
+            .find(|worker| worker.id == id)
+            .ok_or_else(|| ApiError::NotFound(format!("worker with id '{id}' not found")))?;
+        worker.record_heartbeat(now, self.heartbeat_timeout_secs, input.current_task_id);
+        Ok(worker.clone())
     }
 
     async fn ensure_board_exists(&self, board_id: &str) -> Result<(), ApiError> {
@@ -197,4 +258,8 @@ fn seed_tasks(board_id: &str) -> Vec<Task> {
             task
         })
         .collect()
+}
+
+fn seed_workers() -> Vec<Worker> {
+    vec![Worker::new("atlas"), Worker::new("beacon")]
 }

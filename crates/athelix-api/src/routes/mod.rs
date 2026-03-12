@@ -1,5 +1,6 @@
 pub mod board;
 pub mod tasks;
+pub mod workers;
 
 use crate::state::AppState;
 use axum::{
@@ -25,6 +26,13 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/api/tasks/:id", get(tasks::get_task))
         .route("/api/tasks/:id", patch(tasks::update_task))
         .route("/api/tasks/:id", delete(tasks::delete_task))
+        .route("/api/workers", get(workers::get_workers))
+        .route("/api/workers", post(workers::register_worker))
+        .route("/api/workers/:id", get(workers::get_worker))
+        .route(
+            "/api/workers/:id/heartbeat",
+            post(workers::post_worker_heartbeat),
+        )
         .with_state(state)
         .layer(TraceLayer::new_for_http())
         .layer(cors)

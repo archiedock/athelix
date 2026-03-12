@@ -21,11 +21,11 @@ impl SkillsRegistry {
             _core: AthelixCore::new(),
         }
     }
-    
+
     pub fn list_skills(&self) -> Vec<String> {
         vec![]
     }
-    
+
     pub fn execute(&self, skill: &str) -> Result<()> {
         Err(SkillsError::NotFound(skill.to_string()))
     }

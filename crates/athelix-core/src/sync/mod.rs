@@ -6,7 +6,7 @@ impl Sync {
     pub fn new() -> Self {
         Self
     }
-    
+
     pub fn sync(&self) -> Result<()> {
         Ok(())
     }

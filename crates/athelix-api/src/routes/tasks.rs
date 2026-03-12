@@ -71,5 +71,7 @@ pub async fn delete_task(
     Path(id): Path<String>,
 ) -> ApiResult<Json<serde_json::Value>> {
     state.delete_task(&id).await?;
-    Ok(Json(serde_json::json!({ "message": "Task deleted successfully" })))
+    Ok(Json(
+        serde_json::json!({ "message": "Task deleted successfully" }),
+    ))
 }

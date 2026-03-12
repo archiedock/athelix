@@ -21,12 +21,7 @@ impl Engine {
         }
     }
 
-    pub fn transition_task(
-        &self,
-        task_id: &str,
-        from: TaskStage,
-        to: TaskStage,
-    ) -> Result<()> {
+    pub fn transition_task(&self, task_id: &str, from: TaskStage, to: TaskStage) -> Result<()> {
         self.workflow.assert_transition(from.clone(), to.clone())?;
 
         self.event_bus.emit(&WorkflowEvent::TaskMoved {

@@ -1,6 +1,6 @@
 use athelix_core::engine::workflow::default_workflow;
-use athelix_core::models::Task;
-pub use athelix_core::models::{TaskPriority, TaskStage};
+use athelix_core::models::{Task, Worker};
+pub use athelix_core::models::{TaskPriority, TaskStage, WorkerStatus};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use validator::{Validate, ValidationError};
@@ -53,11 +53,13 @@ pub struct BoardResponse {
     pub board: Board,
     pub columns: Vec<BoardColumn>,
     pub tasks: Vec<TaskResponse>,
+    pub workers: Vec<WorkerResponse>,
     pub total_tasks: usize,
+    pub total_workers: usize,
 }
 
 impl BoardResponse {
-    pub fn new(board: Board, tasks: &[Task]) -> Self {
+    pub fn new(board: Board, tasks: &[Task], workers: &[Worker]) -> Self {
         let columns = default_workflow()
             .into_iter()
             .map(|column| BoardColumn {
@@ -72,14 +74,19 @@ impl BoardResponse {
             board,
             columns,
             tasks: tasks.iter().cloned().map(TaskResponse::from).collect(),
+            workers: workers.iter().cloned().map(WorkerResponse::from).collect(),
             total_tasks: tasks.len(),
+            total_workers: workers.len(),
         }
     }
 }
 
 #[derive(Debug, Deserialize, Validate)]
 pub struct CreateTaskRequest {
-    #[validate(length(min = 1, max = 200), custom(function = "validate_non_blank_string"))]
+    #[validate(
+        length(min = 1, max = 200),
+        custom(function = "validate_non_blank_string")
+    )]
     pub title: String,
     #[validate(length(max = 2000))]
     pub description: Option<String>,
@@ -94,7 +101,10 @@ pub struct CreateTaskRequest {
 
 #[derive(Debug, Deserialize, Validate)]
 pub struct UpdateTaskRequest {
-    #[validate(length(min = 1, max = 200), custom(function = "validate_non_blank_owned_string"))]
+    #[validate(
+        length(min = 1, max = 200),
+        custom(function = "validate_non_blank_owned_string")
+    )]
     pub title: Option<String>,
     #[validate(length(max = 2000))]
     pub description: Option<String>,
@@ -103,6 +113,21 @@ pub struct UpdateTaskRequest {
     pub tags: Option<Vec<String>>,
     #[validate(custom(function = "validate_non_blank_owned_string"))]
     pub assignee: Option<Option<String>>,
+}
+
+#[derive(Debug, Deserialize, Validate)]
+pub struct RegisterWorkerRequest {
+    #[validate(
+        length(min = 1, max = 200),
+        custom(function = "validate_non_blank_string")
+    )]
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, Validate)]
+pub struct WorkerHeartbeatRequest {
+    #[validate(custom(function = "validate_non_blank_owned_string"))]
+    pub current_task_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -132,6 +157,31 @@ impl From<Task> for TaskResponse {
             assignee: task.assignee,
             created_at: task.created_at,
             updated_at: task.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WorkerResponse {
+    pub id: String,
+    pub name: String,
+    pub status: WorkerStatus,
+    pub current_task_id: Option<String>,
+    pub last_heartbeat_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<Worker> for WorkerResponse {
+    fn from(worker: Worker) -> Self {
+        Self {
+            id: worker.id,
+            name: worker.name,
+            status: worker.status,
+            current_task_id: worker.current_task_id,
+            last_heartbeat_at: worker.last_heartbeat_at,
+            created_at: worker.created_at,
+            updated_at: worker.updated_at,
         }
     }
 }

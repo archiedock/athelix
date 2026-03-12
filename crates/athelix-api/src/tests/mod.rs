@@ -1,7 +1,10 @@
 #[cfg(test)]
 mod api_tests {
     use crate::api_error::ApiError;
-    use crate::models::{CreateTaskRequest, TaskPriority, UpdateTaskRequest};
+    use crate::models::{
+        CreateTaskRequest, RegisterWorkerRequest, TaskPriority, UpdateTaskRequest,
+        WorkerHeartbeatRequest, WorkerStatus,
+    };
     use crate::routes;
     use crate::state::AppState;
     use athelix_core::models::TaskStage;
@@ -14,6 +17,10 @@ mod api_tests {
 
     fn test_state() -> Arc<AppState> {
         Arc::new(AppState::new())
+    }
+
+    fn test_state_with_short_heartbeat() -> Arc<AppState> {
+        Arc::new(AppState::with_heartbeat_timeout_secs(1))
     }
 
     async fn board_id(state: &Arc<AppState>) -> String {
@@ -51,12 +58,10 @@ mod api_tests {
         assert_eq!(task.tags, vec!["api".to_string()]);
         assert_eq!(task.assignee.as_deref(), Some("atlas"));
 
-        let get_response = routes::tasks::get_task(
-            State(state.clone()),
-            axum::extract::Path(task.id.clone()),
-        )
-        .await
-        .unwrap();
+        let get_response =
+            routes::tasks::get_task(State(state.clone()), axum::extract::Path(task.id.clone()))
+                .await
+                .unwrap();
 
         assert_eq!(get_response.0.id, task.id);
     }
@@ -97,13 +102,10 @@ mod api_tests {
             assignee: Some(Some("codex".to_string())),
         });
 
-        let updated = routes::tasks::update_task(
-            State(state),
-            axum::extract::Path(task_id),
-            update_request,
-        )
-        .await
-        .unwrap();
+        let updated =
+            routes::tasks::update_task(State(state), axum::extract::Path(task_id), update_request)
+                .await
+                .unwrap();
 
         assert_eq!(updated.0.title, "Updated Title");
         assert_eq!(updated.0.status, TaskStage::Planning);
@@ -139,12 +141,9 @@ mod api_tests {
             assignee: None,
         });
 
-        let result = routes::tasks::update_task(
-            State(state),
-            axum::extract::Path(task_id),
-            update_request,
-        )
-        .await;
+        let result =
+            routes::tasks::update_task(State(state), axum::extract::Path(task_id), update_request)
+                .await;
 
         assert!(result.is_err());
     }
@@ -175,11 +174,8 @@ mod api_tests {
 
         assert!(delete_result.is_ok());
 
-        let get_result = routes::tasks::get_task(
-            State(state),
-            axum::extract::Path(response.0.id),
-        )
-        .await;
+        let get_result =
+            routes::tasks::get_task(State(state), axum::extract::Path(response.0.id)).await;
 
         assert!(get_result.is_err());
     }
@@ -190,6 +186,7 @@ mod api_tests {
         let response = routes::board::get_board(State(state)).await.unwrap();
         assert!(response.0.total_tasks >= 4);
         assert_eq!(response.0.columns.len(), 7);
+        assert!(response.0.total_workers >= 2);
     }
 
     #[tokio::test]
@@ -506,5 +503,100 @@ mod api_tests {
             .unwrap();
         let put_response = app.oneshot(put_request).await.unwrap();
         assert_eq!(put_response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[tokio::test]
+    async fn test_register_worker_defaults_to_offline() {
+        let state = test_state();
+        let response = routes::workers::register_worker(
+            State(state),
+            Json(RegisterWorkerRequest {
+                name: "pulse".to_string(),
+            }),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(response.0.name, "pulse");
+        assert_eq!(response.0.status, WorkerStatus::Offline);
+        assert!(response.0.last_heartbeat_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_worker_heartbeat_transitions_idle_and_busy() {
+        let state = test_state();
+        let worker = routes::workers::register_worker(
+            State(state.clone()),
+            Json(RegisterWorkerRequest {
+                name: "pulse".to_string(),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        let idle = routes::workers::post_worker_heartbeat(
+            State(state.clone()),
+            axum::extract::Path(worker.id.clone()),
+            Json(WorkerHeartbeatRequest {
+                current_task_id: None,
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        assert_eq!(idle.status, WorkerStatus::Idle);
+        assert!(idle.last_heartbeat_at.is_some());
+
+        let busy = routes::workers::post_worker_heartbeat(
+            State(state),
+            axum::extract::Path(worker.id),
+            Json(WorkerHeartbeatRequest {
+                current_task_id: Some("task-123".to_string()),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        assert_eq!(busy.status, WorkerStatus::Busy);
+        assert_eq!(busy.current_task_id.as_deref(), Some("task-123"));
+    }
+
+    #[tokio::test]
+    async fn test_worker_becomes_offline_when_heartbeat_expires() {
+        let state = test_state_with_short_heartbeat();
+        let worker = routes::workers::register_worker(
+            State(state.clone()),
+            Json(RegisterWorkerRequest {
+                name: "pulse".to_string(),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        let heartbeat = routes::workers::post_worker_heartbeat(
+            State(state.clone()),
+            axum::extract::Path(worker.id.clone()),
+            Json(WorkerHeartbeatRequest {
+                current_task_id: None,
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        assert_eq!(heartbeat.status, WorkerStatus::Idle);
+
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+
+        let offline = routes::workers::get_worker(State(state), axum::extract::Path(worker.id))
+            .await
+            .unwrap()
+            .0;
+
+        assert_eq!(offline.status, WorkerStatus::Offline);
     }
 }

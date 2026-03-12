@@ -63,7 +63,11 @@ pub struct Task {
 }
 
 impl Task {
-    pub fn new(title: impl Into<String>, description: impl Into<String>, board_id: impl Into<String>) -> Self {
+    pub fn new(
+        title: impl Into<String>,
+        description: impl Into<String>,
+        board_id: impl Into<String>,
+    ) -> Self {
         let now = Utc::now();
         Self {
             id: Uuid::new_v4().to_string(),
