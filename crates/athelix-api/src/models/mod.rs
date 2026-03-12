@@ -79,7 +79,10 @@ impl BoardResponse {
 
 #[derive(Debug, Deserialize, Validate)]
 pub struct CreateTaskRequest {
-    #[validate(length(min = 1, max = 200), custom(function = "validate_non_blank_string"))]
+    #[validate(
+        length(min = 1, max = 200),
+        custom(function = "validate_non_blank_string")
+    )]
     pub title: String,
     #[validate(length(max = 2000))]
     pub description: Option<String>,
@@ -94,7 +97,10 @@ pub struct CreateTaskRequest {
 
 #[derive(Debug, Deserialize, Validate)]
 pub struct UpdateTaskRequest {
-    #[validate(length(min = 1, max = 200), custom(function = "validate_non_blank_owned_string"))]
+    #[validate(
+        length(min = 1, max = 200),
+        custom(function = "validate_non_blank_owned_string")
+    )]
     pub title: Option<String>,
     #[validate(length(max = 2000))]
     pub description: Option<String>,

@@ -51,12 +51,10 @@ mod api_tests {
         assert_eq!(task.tags, vec!["api".to_string()]);
         assert_eq!(task.assignee.as_deref(), Some("atlas"));
 
-        let get_response = routes::tasks::get_task(
-            State(state.clone()),
-            axum::extract::Path(task.id.clone()),
-        )
-        .await
-        .unwrap();
+        let get_response =
+            routes::tasks::get_task(State(state.clone()), axum::extract::Path(task.id.clone()))
+                .await
+                .unwrap();
 
         assert_eq!(get_response.0.id, task.id);
     }
@@ -97,13 +95,10 @@ mod api_tests {
             assignee: Some(Some("codex".to_string())),
         });
 
-        let updated = routes::tasks::update_task(
-            State(state),
-            axum::extract::Path(task_id),
-            update_request,
-        )
-        .await
-        .unwrap();
+        let updated =
+            routes::tasks::update_task(State(state), axum::extract::Path(task_id), update_request)
+                .await
+                .unwrap();
 
         assert_eq!(updated.0.title, "Updated Title");
         assert_eq!(updated.0.status, TaskStage::Planning);
@@ -139,12 +134,9 @@ mod api_tests {
             assignee: None,
         });
 
-        let result = routes::tasks::update_task(
-            State(state),
-            axum::extract::Path(task_id),
-            update_request,
-        )
-        .await;
+        let result =
+            routes::tasks::update_task(State(state), axum::extract::Path(task_id), update_request)
+                .await;
 
         assert!(result.is_err());
     }
@@ -175,11 +167,8 @@ mod api_tests {
 
         assert!(delete_result.is_ok());
 
-        let get_result = routes::tasks::get_task(
-            State(state),
-            axum::extract::Path(response.0.id),
-        )
-        .await;
+        let get_result =
+            routes::tasks::get_task(State(state), axum::extract::Path(response.0.id)).await;
 
         assert!(get_result.is_err());
     }

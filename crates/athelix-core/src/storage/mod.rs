@@ -1,4 +1,6 @@
-use crate::models::{DesignDocument, ReviewRecord, Sprint, Task};
+pub mod sqlite;
+
+use crate::models::{DesignDocument, ReviewRecord, Sprint, Task, Worker};
 use crate::Result;
 use async_trait::async_trait;
 
@@ -20,3 +22,4 @@ pub type TaskRepository = dyn Repository<Task>;
 pub type DesignRepository = dyn Repository<DesignDocument>;
 pub type ReviewRepository = dyn Repository<ReviewRecord>;
 pub type SprintRepository = dyn Repository<Sprint>;
+pub type WorkerRepository = dyn Repository<Worker>;
