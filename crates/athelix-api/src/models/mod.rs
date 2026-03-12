@@ -1,6 +1,6 @@
 use athelix_core::engine::workflow::default_workflow;
-use athelix_core::models::Task;
-pub use athelix_core::models::{TaskPriority, TaskStage};
+use athelix_core::models::{Task, Worker};
+pub use athelix_core::models::{TaskPriority, TaskStage, WorkerBackend, WorkerKind, WorkerStatus};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use validator::{Validate, ValidationError};
@@ -79,7 +79,10 @@ impl BoardResponse {
 
 #[derive(Debug, Deserialize, Validate)]
 pub struct CreateTaskRequest {
-    #[validate(length(min = 1, max = 200), custom(function = "validate_non_blank_string"))]
+    #[validate(
+        length(min = 1, max = 200),
+        custom(function = "validate_non_blank_string")
+    )]
     pub title: String,
     #[validate(length(max = 2000))]
     pub description: Option<String>,
@@ -94,7 +97,10 @@ pub struct CreateTaskRequest {
 
 #[derive(Debug, Deserialize, Validate)]
 pub struct UpdateTaskRequest {
-    #[validate(length(min = 1, max = 200), custom(function = "validate_non_blank_owned_string"))]
+    #[validate(
+        length(min = 1, max = 200),
+        custom(function = "validate_non_blank_owned_string")
+    )]
     pub title: Option<String>,
     #[validate(length(max = 2000))]
     pub description: Option<String>,
@@ -132,6 +138,75 @@ impl From<Task> for TaskResponse {
             assignee: task.assignee,
             created_at: task.created_at,
             updated_at: task.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, Validate)]
+pub struct CreateWorkerRequest {
+    #[validate(
+        length(min = 1, max = 200),
+        custom(function = "validate_non_blank_string")
+    )]
+    pub name: String,
+    pub kind: WorkerKind,
+    pub backend: WorkerBackend,
+    pub status: Option<WorkerStatus>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Validate)]
+pub struct UpdateWorkerRequest {
+    #[validate(
+        length(min = 1, max = 200),
+        custom(function = "validate_non_blank_owned_string")
+    )]
+    pub name: Option<String>,
+    pub status: Option<WorkerStatus>,
+    pub last_heartbeat_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WorkerResponse {
+    pub id: String,
+    pub name: String,
+    pub kind: WorkerKind,
+    pub backend: WorkerBackend,
+    pub status: WorkerStatus,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub last_heartbeat_at: Option<DateTime<Utc>>,
+}
+
+impl From<Worker> for WorkerResponse {
+    fn from(worker: Worker) -> Self {
+        Self {
+            id: worker.id,
+            name: worker.name,
+            kind: worker.kind,
+            backend: worker.backend,
+            status: worker.status,
+            created_at: worker.created_at,
+            updated_at: worker.updated_at,
+            last_heartbeat_at: worker.last_heartbeat_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct WorkerStatusResponse {
+    pub id: String,
+    pub status: WorkerStatus,
+    pub updated_at: DateTime<Utc>,
+    pub last_heartbeat_at: Option<DateTime<Utc>>,
+}
+
+impl From<Worker> for WorkerStatusResponse {
+    fn from(worker: Worker) -> Self {
+        Self {
+            id: worker.id,
+            status: worker.status,
+            updated_at: worker.updated_at,
+            last_heartbeat_at: worker.last_heartbeat_at,
         }
     }
 }

@@ -1,13 +1,17 @@
 use crate::api_error::ApiError;
 use crate::models::{Board, BoardResponse};
 use athelix_core::engine::WorkflowStateMachine;
-use athelix_core::models::{Task, TaskPriority, TaskStage};
+use athelix_core::models::{
+    Task, TaskPriority, TaskStage, Worker, WorkerBackend, WorkerKind, WorkerStatus,
+};
+use chrono::{DateTime, Utc};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
 #[derive(Clone)]
 pub struct AppState {
     tasks: Arc<RwLock<Vec<Task>>>,
+    workers: Arc<RwLock<Vec<Worker>>>,
     board: Arc<RwLock<Option<Board>>>,
     workflow: Arc<WorkflowStateMachine>,
 }
@@ -31,6 +35,21 @@ pub struct UpdateTaskInput {
     pub assignee: Option<Option<String>>,
 }
 
+pub struct CreateWorkerInput {
+    pub name: String,
+    pub kind: WorkerKind,
+    pub backend: WorkerBackend,
+    pub status: Option<WorkerStatus>,
+}
+
+pub struct UpdateWorkerInput {
+    pub name: Option<String>,
+    pub kind: Option<WorkerKind>,
+    pub backend: Option<WorkerBackend>,
+    pub status: Option<WorkerStatus>,
+    pub last_heartbeat_at: Option<DateTime<Utc>>,
+}
+
 impl AppState {
     pub fn new() -> Self {
         let board = Board::new(
@@ -40,6 +59,7 @@ impl AppState {
 
         Self {
             tasks: Arc::new(RwLock::new(seed_tasks(&board.id))),
+            workers: Arc::new(RwLock::new(seed_workers())),
             board: Arc::new(RwLock::new(Some(board))),
             workflow: Arc::new(WorkflowStateMachine),
         }
@@ -88,7 +108,6 @@ impl AppState {
             .find(|task| task.id == id)
             .ok_or_else(|| ApiError::NotFound(format!("task with id '{id}' not found")))?;
 
-        // Validate state transition through the workflow state machine
         if let Some(ref new_status) = input.status {
             self.workflow
                 .assert_transition(task.status.clone(), new_status.clone())
@@ -113,7 +132,7 @@ impl AppState {
         if let Some(assignee) = input.assignee {
             task.assignee = assignee.map(|assignee| assignee.trim().to_string());
         }
-        task.updated_at = chrono::Utc::now();
+        task.updated_at = Utc::now();
 
         Ok(task.clone())
     }
@@ -124,6 +143,93 @@ impl AppState {
         tasks.retain(|task| task.id != id);
         if before == tasks.len() {
             return Err(ApiError::NotFound(format!("task with id '{id}' not found")));
+        }
+        Ok(())
+    }
+
+    pub async fn get_all_workers(&self) -> Vec<Worker> {
+        self.workers.read().await.clone()
+    }
+
+    pub async fn get_worker(&self, id: &str) -> Result<Worker, ApiError> {
+        self.workers
+            .read()
+            .await
+            .iter()
+            .find(|worker| worker.id == id)
+            .cloned()
+            .ok_or_else(|| ApiError::NotFound(format!("worker with id '{id}' not found")))
+    }
+
+    pub async fn create_worker(&self, input: CreateWorkerInput) -> Result<Worker, ApiError> {
+        let name = input.name.trim().to_string();
+        let mut workers = self.workers.write().await;
+        if workers.iter().any(|worker| worker.name == name) {
+            return Err(ApiError::Conflict(format!(
+                "worker with name '{name}' already exists"
+            )));
+        }
+
+        let mut worker = Worker::new(name, input.kind, input.backend);
+        if let Some(status) = input.status {
+            worker.status = status;
+        }
+        workers.push(worker.clone());
+        Ok(worker)
+    }
+
+    pub async fn update_worker(
+        &self,
+        id: &str,
+        input: UpdateWorkerInput,
+    ) -> Result<Worker, ApiError> {
+        let mut workers = self.workers.write().await;
+
+        if let Some(ref name) = input.name {
+            let trimmed = name.trim();
+            if workers
+                .iter()
+                .any(|worker| worker.id != id && worker.name == trimmed)
+            {
+                return Err(ApiError::Conflict(format!(
+                    "worker with name '{trimmed}' already exists"
+                )));
+            }
+        }
+
+        let worker = workers
+            .iter_mut()
+            .find(|worker| worker.id == id)
+            .ok_or_else(|| ApiError::NotFound(format!("worker with id '{id}' not found")))?;
+
+        if let Some(name) = input.name {
+            worker.name = name.trim().to_string();
+        }
+        if let Some(kind) = input.kind {
+            worker.kind = kind;
+        }
+        if let Some(backend) = input.backend {
+            worker.backend = backend;
+        }
+        if let Some(status) = input.status {
+            worker.status = status;
+        }
+        if let Some(last_heartbeat_at) = input.last_heartbeat_at {
+            worker.last_heartbeat_at = Some(last_heartbeat_at);
+        }
+        worker.updated_at = Utc::now();
+
+        Ok(worker.clone())
+    }
+
+    pub async fn delete_worker(&self, id: &str) -> Result<(), ApiError> {
+        let mut workers = self.workers.write().await;
+        let before = workers.len();
+        workers.retain(|worker| worker.id != id);
+        if before == workers.len() {
+            return Err(ApiError::NotFound(format!(
+                "worker with id '{id}' not found"
+            )));
         }
         Ok(())
     }
@@ -195,6 +301,32 @@ fn seed_tasks(board_id: &str) -> Vec<Task> {
             task.priority = priority;
             task.tags = tags;
             task
+        })
+        .collect()
+}
+
+fn seed_workers() -> Vec<Worker> {
+    let seeds = [
+        (
+            "codex-planner",
+            WorkerKind::Codex,
+            WorkerBackend::Api,
+            WorkerStatus::Idle,
+        ),
+        (
+            "local-runner",
+            WorkerKind::Local,
+            WorkerBackend::Local,
+            WorkerStatus::Busy,
+        ),
+    ];
+
+    seeds
+        .into_iter()
+        .map(|(name, kind, backend, status)| {
+            let mut worker = Worker::new(name, kind, backend);
+            worker.status = status;
+            worker
         })
         .collect()
 }

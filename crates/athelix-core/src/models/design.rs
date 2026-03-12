@@ -12,7 +12,11 @@ pub struct DesignDocument {
 }
 
 impl DesignDocument {
-    pub fn new(task_id: impl Into<String>, title: impl Into<String>, summary: impl Into<String>) -> Self {
+    pub fn new(
+        task_id: impl Into<String>,
+        title: impl Into<String>,
+        summary: impl Into<String>,
+    ) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
             task_id: task_id.into(),
